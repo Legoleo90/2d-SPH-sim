@@ -3,18 +3,21 @@
 #include <thrust/sort.h>
 #include <climits>
 #include <cub/cub.cuh>
+#include "Gradiant.cu"
 
 __device__ const float h = 6.f; //particle size
 __device__ const float h2 = 36.f;
+
+__device__ const float pi = 3.14159f;
+
 __device__ const float mass = 2.5f;         
 __device__ const float gasConst = 2000.f; //stiffness
 __device__ const float restDens = 300.f;
-__device__ const float pi = 3.14159f;
 __device__ const float viscConst = 12.f;
-__device__ const float metaBallLen = 8.f;
 
-static class Math{
-public:
+__device__ const float metaBallLen = 12.f;
+
+namespace Math{
     template<typename T>
     __device__ __forceinline__
     static T Clamp(T t, T a, T b) {
@@ -27,14 +30,12 @@ public:
         return sqrtf(dx * dx + dy * dy);
     }
     __device__ __forceinline__
-    static float GetGradient(float t, float len){
-        t = Clamp(t, 0.f, 1.f);
-        return t;
+    static float LengthSQ(Vector2 a){
+        return a.x*a.x + a.y*a.y;
     }
 };
 
-static class Hash{
-public:
+namespace Hash{
     __device__ 
     static unsigned int GetHash(Vector2 position, int cellSize, int width, const int height, Vector2 Offset) {
         const int cellsPerRow = (width + cellSize - 1) / cellSize;
@@ -89,7 +90,6 @@ void CalculateHash(Particle particles, const int width, const int height, unsign
     unsigned int hashVal = Hash::GetHash(particles.position[id], cellSize, width, height, Vector2());
     hash[id] = hashVal;
 }
-
 __host__
 void SortHash(unsigned int* inHash, unsigned int* outHash, unsigned int* inIndices, unsigned int* outIndices, void* tempStorage, size_t tempStorageSize, const int particleCount){
     cub::DeviceRadixSort::SortPairs(
@@ -225,28 +225,13 @@ void UpdatePosition(Particle particles, int width, int height, const int particl
 
 //IMAGE RENDERING//
 __global__
-void GenerateCudaImage(unsigned char* image, int width, int height, int channels){
-    int idX = blockIdx.x * blockDim.x + threadIdx.x;
-    int idY = blockIdx.y * blockDim.y + threadIdx.y;
-    int globalId = idY * width + idX;
-
-    if (idX >= width || idY >= height)
-        return;
-   
-    unsigned char* pixel = image + (globalId) * channels;
-    pixel[0] = 25;
-    pixel[1] = 25;
-    pixel[2] = 25;
-    pixel[3] = 255;
-}
-__global__
-void RenderMetaballs(unsigned char* image, Particle particles, const int cellSize, const int width, const int height, Index* hashBorders, unsigned int* indices){
+void RenderMetaballs(unsigned char* image, Particle particles, const int cellSize, const int width, const int height, const int channels, Index* hashBorders, unsigned int* indices, gpuGradiant waterColors){
     int idX = blockDim.x * blockIdx.x + threadIdx.x;
     int idY = blockDim.y * blockIdx.y + threadIdx.y;
     if (idX >= width || idY >= height)
         return;
     Vector2 piX = Vector2(idX, idY);
-    const int searchRad = 1;
+    const int searchRad = 5;
     float activeColor = 0.f;
     for (int col = -searchRad; col <= searchRad; col++){
         for (int row = -searchRad; row <= searchRad; row++){
@@ -260,32 +245,18 @@ void RenderMetaballs(unsigned char* image, Particle particles, const int cellSiz
             if (hashVal == UINT_MAX)
                 continue;
             for (int i = hashBorders[hashVal].start; i <= hashBorders[hashVal].end; i++){
-                unsigned int index = indices[hashVal];
+                unsigned int index = indices[i];
                 Vector2 pjX = particles.position[index];
-                float t = Math::Distance(piX, pjX) / metaBallLen;
-                activeColor+=Math::GetGradient(t, metaBallLen);
+                float dis = Math::Distance(piX, pjX);
+                float t = 1-dis / metaBallLen;
+                activeColor+=Math::Clamp(t, 0.f, 1.f);
             }
         }
     }
-}
-
-__global__
-void placeParticles(unsigned char* image, Particle particles, const int width, const int height, const int channels, const int particleCount){
-    int id = blockDim.x * blockIdx.x + threadIdx.x;
-    const int radius = h / 2;
-    if (id >= particleCount)
-        return;
-    int x = (int)particles.position[id].x;
-    int y = (int)particles.position[id].y;
-    for (int col = -radius; col <= radius; col++){
-        for (int row = -radius; row <= radius; row++){
-            if (col * col + row * row > radius * radius)
-                continue;
-            unsigned char* pixel = image + (Math::Clamp(y + row, 0, height - 1) * width + Math::Clamp(x + col, 0, width-1)) * channels;
-            Color col = Color(80, 80, 255);
-            pixel[0] = col.r;
-            pixel[1] = col.g;
-            pixel[2] = col.b;
-        }
-    }
+    unsigned char* pixel = image + (idY * width + idX) * channels;
+    float colVal = Math::Clamp(activeColor, 0.f, 1.f);
+    Color col = colVal >= 0.4f ? waterColors.Evaluate(static_cast<float>(idY) / static_cast<float>(height)) : Color(25, 25, 25);
+    pixel[0] = col.r;
+    pixel[1] = col.g;
+    pixel[2] = col.b;
 }

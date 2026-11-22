@@ -2,6 +2,7 @@
 #include <cuda_runtime.h>
 #include <cstdlib>
 #include <iostream>
+#include "Gradiant.cu"
 #include "Particle.cu"
 #include "ParticleSim.cuh"
 #include <cub/cub.cuh>
@@ -19,11 +20,16 @@ do { \
 } while (0)
 
 unsigned char* gpuImagePtr = nullptr;
-Particle gpuParticles = NULL;
+Particle gpuParticles;
+
+Gradiant gradiant;
+gpuGradiant deviceGrad;
+
 unsigned int*  hashValues = nullptr;
 unsigned int* sortedHashValues = nullptr;
 unsigned int* indices = nullptr;
 unsigned int* sortedIndices = nullptr;
+
 Index* hashBorders = nullptr;
 void* tempStorage = nullptr;
 size_t tempStorageByte = 0;
@@ -53,6 +59,7 @@ extern "C" void ClearCudaData(){
     cudaFree(sortedHashValues);
     cudaFree(sortedIndices);
     gpuParticles.Free();
+    deviceGrad.Free();
 }
 
 extern "C" unsigned char* GenerateImage(int width, int height, int channels){    
@@ -112,6 +119,11 @@ void InitSim(const int width, const int height, const int channels){
 
     cudaMalloc(&sortedIndices, hashSize);
     cudaMalloc(&sortedHashValues, hashSize);
+
+    gradiant.AddKey(Color(0, 40, 100), 0.f);
+    gradiant.AddKey(Color(0, 120, 200), 6.f);
+    gradiant.AddKey(Color(0, 120, 200), 1.f);
+    deviceGrad = gradiant.Apply();
 }
 
 void Hash(const int width, const int height){
@@ -125,12 +137,10 @@ void Hash(const int width, const int height){
         cellSize,
         particleCount
     );
-    
     InitIndices<<<particleGrid, particleBlock>>>(
         indices,
         particleCount
     );
-    
     if (tempStorage == nullptr){
         cub::DeviceRadixSort::SortPairs(
             tempStorage,
@@ -152,7 +162,6 @@ void Hash(const int width, const int height){
         tempStorageByte,
         particleCount
     );
-    
     cudaMemset(hashBorders, 0, sizeof(Index) * cellCount);
     GetHashBorders<<<particleGrid, particleBlock>>>(
         sortedHashValues,
@@ -160,7 +169,6 @@ void Hash(const int width, const int height){
         hashBorders,
         cellCount
     );
-    
 }
 
 void SimulateForces(const int width, const int height){
@@ -198,22 +206,15 @@ void SimulateForces(const int width, const int height){
 void Render(const int width, const int height, const int channels){
     dim3 imBlock(8, 8);
     dim3 imGrid(width / imBlock.x + 1, height / imBlock.y + 1);
-
-    dim3 particleBlock(64);
-    dim3 particleGrid(particleCount / particleBlock.x + 1);
-
-    GenerateCudaImage<<<imGrid, imBlock>>>(
-        gpuImagePtr,
-        width,
-        height,
-        channels
-    );
-    placeParticles<<<particleGrid, particleBlock>>>(
+    RenderMetaballs<<<imGrid, imBlock>>>(
         gpuImagePtr,
         gpuParticles,
+        cellSize,
         width,
         height,
         channels,
-        particleCount
+        hashBorders,
+        sortedIndices,
+        deviceGrad
     );
 }

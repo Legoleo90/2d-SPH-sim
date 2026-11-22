@@ -17,7 +17,7 @@ set(GLEW_RUNTIME_LIBRARY "C:/glew-2.3.1/bin/Release/x64/glew32.dll")
 
 find_package(CUDAToolkit REQUIRED)
 
-add_executable(2dRender ImageRender.cpp ImageGen.cu ParticleSim.cu Particle.cu)
+add_executable(2dRender ImageRender.cpp Particle.cu Gradiant.cu ImageGen.cu ParticleSim.cu)
 
 set(CMAKE_CUDA_ARCHITECTURES native)
 target_compile_features(2dRender PRIVATE cxx_std_20)

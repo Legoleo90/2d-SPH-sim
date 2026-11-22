@@ -147,13 +147,11 @@ int main() {
     glUniform1i(glGetUniformLocation(shaderProgram, "screenTexture"), 0);
 
     const double targetFPS = 60.0;
-    const auto frameDuration =
-        std::chrono::duration<double>(1.0 / targetFPS);
+    const auto frameDuration = std::chrono::duration<double>(1.0 / targetFPS);
+    auto nextFrame = std::chrono::steady_clock::now();
 
     //Run render loop
     while (!glfwWindowShouldClose(window)) {
-        auto frameStart = std::chrono::steady_clock::now();
-
         glClear(GL_COLOR_BUFFER_BIT);
 
         //Copy cuda image from cuda kernel to openGl
@@ -175,11 +173,8 @@ int main() {
         glfwSwapBuffers(window);
         glfwPollEvents();
 
-        auto frameEnd = std::chrono::steady_clock::now();
-        auto frameTime = frameEnd-frameStart;
-        
-        if (frameTime < frameDuration)
-            std::this_thread::sleep_for(frameDuration - frameTime);   
+        nextFrame += std::chrono::duration_cast<std::chrono::steady_clock::duration>(frameDuration);
+        std::this_thread::sleep_until(nextFrame);
     }
     glfwTerminate();
     ClearCudaData();

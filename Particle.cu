@@ -68,7 +68,8 @@ public:
     float* pressure; 
     float* density;
     float* mass;
-
+    __host__
+    Particle() {}
     __host__
     Particle(const int particleCount){
         size_t vectorSize = sizeof(Vector2) * particleCount;
@@ -96,10 +97,4 @@ public:
     int start, end;
     __device__
     Index() : start(0), end(0) {}
-};
-struct Color{
-public:
-    int r, g, b;
-    __device__
-    Color(int red, int green, int blue) : r(red), g(green), b(blue) {}
 };
