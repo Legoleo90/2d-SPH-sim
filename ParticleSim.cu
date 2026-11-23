@@ -15,7 +15,7 @@ __device__ const float gasConst = 2000.f; //stiffness
 __device__ const float restDens = 300.f;
 __device__ const float viscConst = 12.f;
 
-__device__ const float metaBallLen = 12.f;
+__device__ const float metaBallLen = 6.f;
 
 namespace Math{
     template<typename T>
@@ -29,9 +29,10 @@ namespace Math{
         float dy = a.y - b.y;
         return sqrtf(dx * dx + dy * dy);
     }
+    template<typename T>
     __device__ __forceinline__
-    static float LengthSQ(Vector2 a){
-        return a.x*a.x + a.y*a.y;
+    static T Smoothstep(T t){
+        return t*t*(3-2*t);
     }
 };
 
@@ -255,7 +256,9 @@ void RenderMetaballs(unsigned char* image, Particle particles, const int cellSiz
     }
     unsigned char* pixel = image + (idY * width + idX) * channels;
     float colVal = Math::Clamp(activeColor, 0.f, 1.f);
-    Color col = colVal >= 0.4f ? waterColors.Evaluate(static_cast<float>(idY) / static_cast<float>(height)) : Color(25, 25, 25);
+    Color col = colVal >= 0.8f ? 
+        waterColors.Evaluate(Math::Smoothstep(static_cast<float>(idY) / static_cast<float>(height))) : 
+        Color(25, 25, 25);
     pixel[0] = col.r;
     pixel[1] = col.g;
     pixel[2] = col.b;
