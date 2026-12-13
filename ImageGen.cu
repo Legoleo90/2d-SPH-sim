@@ -34,8 +34,8 @@ Index* hashBorders = nullptr;
 void* tempStorage = nullptr;
 size_t tempStorageByte = 0;
 
-const int particleCount = 10000;
-const int cellSize = 12;
+const int particleCount = 50000;
+const int cellSize = 6;
 const float deltaTime = 0.001f;
 const int subframes = 16;
 const int sortingFreq = 8;

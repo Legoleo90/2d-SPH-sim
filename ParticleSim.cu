@@ -5,17 +5,18 @@
 #include <cub/cub.cuh>
 #include "Gradiant.cu"
 
-__device__ const float h = 6.f; //particle size
-__device__ const float h2 = 36.f;
+__device__ const float h = 3.f; //particle size
+__device__ const float h2 = 9.f;
 
 __device__ const float pi = 3.14159f;
 
 __device__ const float mass = 2.5f;         
 __device__ const float gasConst = 2000.f; //stiffness
 __device__ const float restDens = 300.f;
-__device__ const float viscConst = 12.f;
+__device__ const float viscConst = 20.f;
 
-__device__ const float metaBallLen = 6.f;
+__device__ const float metaBallLen = 1.f;
+__device__ const float eps = .5f;
 
 namespace Math{
     template<typename T>
@@ -182,7 +183,7 @@ void UpdateDirection(Particle particles, float dTime, const int cellSize, const 
                 float pjRho = particles.density[index];
 
                 Vector2 rij = pjP - piX;
-                float rsq = rij.x*rij.x+rij.y*rij.y;
+                float rsq = max(rij.x*rij.x+rij.y*rij.y, 0.001f);
                 if (rsq < h2){
                     float r = sqrtf(rsq);
                     press = press + (rij/r) * -mass * (piP + particles.pressure[index]) / (2.f * pjRho) * spikyGrad * __powf(h - r, 3.f);
@@ -232,7 +233,7 @@ void RenderMetaballs(unsigned char* image, Particle particles, const int cellSiz
     if (idX >= width || idY >= height)
         return;
     Vector2 piX = Vector2(idX, idY);
-    const int searchRad = 5;
+    const int searchRad = 3;
     float activeColor = 0.f;
     for (int col = -searchRad; col <= searchRad; col++){
         for (int row = -searchRad; row <= searchRad; row++){
@@ -245,12 +246,11 @@ void RenderMetaballs(unsigned char* image, Particle particles, const int cellSiz
             );
             if (hashVal == UINT_MAX)
                 continue;
-            for (int i = hashBorders[hashVal].start; i <= hashBorders[hashVal].end; i++){
+            for (int i = hashBorders[hashVal].start; i < hashBorders[hashVal].end; i++){
                 unsigned int index = indices[i];
                 Vector2 pjX = particles.position[index];
                 float dis = Math::Distance(piX, pjX);
-                float t = 1-dis / metaBallLen;
-                activeColor+=Math::Clamp(t, 0.f, 1.f);
+                activeColor += metaBallLen * metaBallLen / (dis * dis + eps);
             }
         }
     }
