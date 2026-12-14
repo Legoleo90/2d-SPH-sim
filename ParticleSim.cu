@@ -7,6 +7,8 @@
 
 __device__ const float h = 3.f; //particle size
 __device__ const float h2 = 9.f;
+__device__ const float h5 = 243.f;
+__device__ const float h8 = 6561.f;
 
 __device__ const float pi = 3.14159f;
 
@@ -29,6 +31,12 @@ namespace Math{
         float dx = a.x - b.x;
         float dy = a.y - b.y;
         return sqrtf(dx * dx + dy * dy);
+    }
+    __device__ __forceinline__
+    static float DistanceSQ(Vector2 a, Vector2 b){
+        float dx = a.x - b.x;
+        float dy = a.y - b.y;
+        return dx * dx + dy * dy;
     }
     template<typename T>
     __device__ __forceinline__
@@ -125,7 +133,7 @@ void GetDensityPressure(Particle particles, const int particleCount, Index* hash
     int id = blockDim.x * blockIdx.x + threadIdx.x;
     if (id >= particleCount)
         return;
-    const float poly6 = 4.f / (pi * __powf(h, 8.f)); 
+    const float poly6 = 4.f / (pi * h8); 
     float density = 0;
 
     Vector2 piX = particles.position[id];
@@ -143,10 +151,10 @@ void GetDensityPressure(Particle particles, const int particleCount, Index* hash
                 continue;
             for (int i = hashBorders[hash].start; i < hashBorders[hash].end; i++){
                 unsigned int index = indices[i];
-                float dis = Math::Distance(piX, particles.position[index]);
-                float r2 = dis*dis;
+                float r2 = Math::DistanceSQ(piX, particles.position[index]);
                 if (r2 < h2){
-                    density += mass * poly6 * __powf(h2 - r2, 3.f);
+                    float dHR2 = h2 - r2;
+                    density += mass * poly6 * dHR2 * dHR2 * dHR2;
                 }
             }
         }
@@ -160,8 +168,8 @@ void UpdateDirection(Particle particles, float dTime, const int cellSize, const 
     if (id >= particleCount)
         return;
 
-    const float viscLap  = 40.f / (pi * __powf(h, 5.f));
-    const float spikyGrad = -10.f / (pi * __powf(h, 5.f));
+    const float viscLap  = 40.f / (pi * h5);
+    const float spikyGrad = -10.f / (pi * h5);
 
     Vector2 piX = particles.position[id];
     float piP = particles.pressure[id];
@@ -186,7 +194,8 @@ void UpdateDirection(Particle particles, float dTime, const int cellSize, const 
                 float rsq = max(rij.x*rij.x+rij.y*rij.y, 0.001f);
                 if (rsq < h2){
                     float r = sqrtf(rsq);
-                    press = press + (rij/r) * -mass * (piP + particles.pressure[index]) / (2.f * pjRho) * spikyGrad * __powf(h - r, 3.f);
+                    float hrDiff = h-r;
+                    press = press + (rij/r) * -mass * (piP + particles.pressure[index]) / (2.f * pjRho) * spikyGrad * hrDiff * hrDiff * hrDiff;
                     visc = visc + (particles.velocity[index] - piV) * (viscConst * mass / pjRho * viscLap * (h - r));
                     neighbours++;
                 }
