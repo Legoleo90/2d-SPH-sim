@@ -121,8 +121,7 @@ void InitSim(const int width, const int height, const int channels){
     cudaMalloc(&sortedHashValues, hashSize);
 
     gradiant.AddKey(Color(0, 40, 100), 0.f);
-    gradiant.AddKey(Color(0, 120, 200), 6.f);
-    gradiant.AddKey(Color(0, 120, 200), 1.f);
+    gradiant.AddKey(Color(0, 80, 160), 1.f);
     deviceGrad = gradiant.Apply();
 }
 

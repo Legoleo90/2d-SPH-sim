@@ -19,6 +19,7 @@ __device__ const float viscConst = 20.f;
 
 __device__ const float metaBallLen = 1.f;
 __device__ const float eps = .5f;
+__device__ const float colorRemap = 1.2f;
 
 namespace Math{
     template<typename T>
@@ -244,6 +245,7 @@ void RenderMetaballs(unsigned char* image, Particle particles, const int cellSiz
     Vector2 piX = Vector2(idX, idY);
     const int searchRad = 3;
     float activeColor = 0.f;
+    float totalSpeed = 0.f;
     for (int col = -searchRad; col <= searchRad; col++){
         for (int row = -searchRad; row <= searchRad; row++){
             unsigned int hashVal = Hash::GetHash(
@@ -260,13 +262,15 @@ void RenderMetaballs(unsigned char* image, Particle particles, const int cellSiz
                 Vector2 pjX = particles.position[index];
                 float dis = Math::Distance(piX, pjX);
                 activeColor += metaBallLen * metaBallLen / (dis * dis + eps);
+                totalSpeed += (metaBallLen * metaBallLen / (dis * dis + eps)) * particles.density[index];
             }
         }
     }
+    float colInterpolationVal = Math::Clamp(totalSpeed / colorRemap, 0.f, 1.f);
     unsigned char* pixel = image + (idY * width + idX) * channels;
     float colVal = Math::Clamp(activeColor, 0.f, 1.f);
     Color col = colVal >= 0.8f ? 
-        waterColors.Evaluate(Math::Smoothstep(static_cast<float>(idY) / static_cast<float>(height))) : 
+        waterColors.Evaluate(colInterpolationVal) : 
         Color(25, 25, 25);
     pixel[0] = col.r;
     pixel[1] = col.g;
