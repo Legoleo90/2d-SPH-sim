@@ -26,10 +26,12 @@ private:
     unsigned int colorKeyCount;
 public:
     __host__
-    gpuGradiant() {}
+    gpuGradiant() : col(nullptr), colorKeyCount(0) {}
     __host__
-    gpuGradiant(std::vector<ColorKey> colors){
+    gpuGradiant(std::vector<ColorKey> colors) : col(nullptr), colorKeyCount(0){
         colorKeyCount = colors.size();
+        if (colorKeyCount == 0)
+            return;
         size_t colorSize = sizeof(ColorKey) * colorKeyCount;
         std::sort(colors.begin(), colors.end(), [](const ColorKey& a , const ColorKey& b){return a.key<b.key;});
         cudaMalloc(&col, colorSize);
@@ -43,25 +45,41 @@ public:
             a.b*(1-t)+b.b*t
         );
     }
+    template<typename T>
+    __device__
+    inline float InverseLerp(T a, T b, T t){
+        return (t-a)/(b-a);
+    }
     __device__
     Color Evaluate(float t){
+        if (colorKeyCount == 0)
+            return Color();
+
         t = min(max(0.f, t), 1.f);
-        Color minMatch, maxMatch;
-        float maxDiff = 0, diff = 0;
-        for (int i = 0; i < colorKeyCount - 1; i++){
-            if (t <= col[i+1].key || i == colorKeyCount){
-                minMatch = col[i].col;
-                maxMatch = col[i+1].col;
-                maxDiff = col[i+1].key - col[i].key;
-                diff = col[i+1].key - t;
-                break;
+        if (t <= col[0].key)
+            return col[0].col;
+
+        for (unsigned int i = 1; i < colorKeyCount; i++){
+            if (t <= col[i].key){
+                float lowerKey = col[i - 1].key;
+                float upperKey = col[i].key;
+
+                if (upperKey <= lowerKey)
+                    return col[i].col;
+
+                float interpolationVal = InverseLerp(lowerKey, upperKey, t);
+                return LerpCol(interpolationVal, col[i - 1].col, col[i].col);
             }
         }
-        return LerpCol(1 - (diff / maxDiff), minMatch, maxMatch);
+
+        return col[colorKeyCount - 1].col;
     }
     __host__
     inline void Free(){
-        cudaFree(col);
+        if (col != nullptr)
+            cudaFree(col);
+        col = nullptr;
+        colorKeyCount = 0;
     }
 };
 

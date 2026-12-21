@@ -13,13 +13,15 @@ __device__ const float h8 = 6561.f;
 __device__ const float pi = 3.14159f;
 
 __device__ const float mass = 2.5f;         
-__device__ const float gasConst = 2000.f; //stiffness
+__device__ const float gamma = 7.0f;
+__device__ const float soundSpeed = 120.0f; //stiffness
 __device__ const float restDens = 300.f;
 __device__ const float viscConst = 20.f;
 
-__device__ const float metaBallLen = 1.f;
-__device__ const float eps = .5f;
-__device__ const float colorRemap = 1.2f;
+__device__ const float metaBallLen = 2.f;
+__device__ const float eps = 1.5f;
+__device__ const float colorContributionLimit = 0.4f;
+__device__ const float colorRemap = 6.2f;
 
 namespace Math{
     template<typename T>
@@ -161,7 +163,8 @@ void GetDensityPressure(Particle particles, const int particleCount, Index* hash
         }
     }
     particles.density[id] = density;
-    particles.pressure[id] = gasConst * (density - restDens);
+    float B = restDens * soundSpeed * soundSpeed / gamma;
+    particles.pressure[id] = B * (__powf(density / restDens, gamma) - 1.0f);
 }
 __global__
 void UpdateDirection(Particle particles, float dTime, const int cellSize, const int width, const int height, const int particleCount, Index* hashBorders, unsigned int* indices){    
@@ -262,7 +265,7 @@ void RenderMetaballs(unsigned char* image, Particle particles, const int cellSiz
                 Vector2 pjX = particles.position[index];
                 float dis = Math::Distance(piX, pjX);
                 activeColor += metaBallLen * metaBallLen / (dis * dis + eps);
-                totalSpeed += (metaBallLen * metaBallLen / (dis * dis + eps)) * particles.density[index];
+                totalSpeed += Math::Clamp((metaBallLen * metaBallLen / (dis * dis + eps)), 0.f, colorContributionLimit) * particles.density[index];
             }
         }
     }
