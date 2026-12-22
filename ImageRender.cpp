@@ -9,8 +9,11 @@
 #include <thread>
 #include <atomic>
 #include <string>
+#include "CpuSimParams.hpp"
 
 std::atomic<bool> reset{false};
+std::atomic<int> subframes{SimParams::subframes};
+std::atomic<int> particleCount{SimParams::particleCount};
 
 namespace RenderData{
     int width  = 0, height = 0;
@@ -25,12 +28,49 @@ extern "C" unsigned char* GenerateImage(int width, int height, int channels, boo
 extern "C" void ClearCudaData();
 
 namespace Interface{
+    inline int MaxParticles(){
+        return static_cast<int>((RenderData::width / SimParams::particleSize) * (RenderData::height / SimParams::particleSize));
+    }
+
+    int ParseInt(const std::string startText){
+        std::cout << startText << std::endl;
+        while (true){
+            std::cout << "Enter a whole number: " << std::endl;
+            std::string input;
+            std::cin >> input;
+            try{
+                return std::stoi(input);
+            }   
+            catch (std::invalid_argument){
+                std::cout<<"Invalid input\n";
+            }
+            catch (std::out_of_range){
+                std::cout<<"Number to high\n";
+            }
+        }
+    }
+    template<typename T>
+    inline int ClampToLimits(const T minVal, const T maxVal, T in, const std::string message){
+        int clamped = std::min(std::max(in, minVal), maxVal);
+        if (clamped != in)
+            std::cout<<message<<"\n";
+        return clamped;
+    }
+
     void Inputs(){
         std::string input;
         while (true){
             std::cout<<"Enter command: "<<std::endl;
             std::cin>>input;
             if (input == "reset") reset.store(true);
+            if (input == "subframes") subframes.store(ParseInt("Enter a new subframe count, the default is 16."));
+            if (input == "particles") particleCount.store(
+                ClampToLimits(
+                    0, 
+                    MaxParticles(),
+                    ParseInt("Enter a new amount of particles. The simulation will reset."),
+                    "The number was clamped to fit in the simulation limits."
+                )); 
             else std::cout<<"unkown command"<<std::endl;
         }
     }
@@ -48,6 +88,14 @@ namespace Interface{
                 cudaGraphicsSubResourceGetMappedArray(&array, RenderData::cudaResource, 0, 0);
 
                 bool resetSim = reset.load();
+                int simSubframes = subframes.load();
+                int simParticleCount = particleCount.load();
+
+                if (simParticleCount != SimParams::particleCount){
+                    SimParams::particleCount = simParticleCount;
+                    resetSim = true;
+                }                
+                SimParams::subframes = simSubframes;
                 unsigned char* gpuImage = GenerateImage(RenderData::width, RenderData::height, RenderData::channels, resetSim);
                 if (resetSim)
                     reset.store(false);
@@ -72,12 +120,13 @@ namespace Interface{
             ClearCudaData();
         }
     }
+
 namespace RenderPrep{
     void InitWindow(){
         glfwInit();
 
-        RenderData::width = 1000;
-        RenderData::height = 1000;
+        RenderData::width = Interface::ClampToLimits(800, 10000, Interface::ParseInt("enter a value for the width of the simulation in pixel.\nBetween 800 and 10000."), "The value was clamped");
+        RenderData::height = Interface::ClampToLimits(800, 10000, Interface::ParseInt("enter a value for the height of the simulation in pixel.\nBetween 800 and 10000."), "The value was clamped");
 
         RenderData::window = glfwCreateWindow(RenderData::width, RenderData::height, "OpenGL Triangle", nullptr, nullptr);
         glfwMakeContextCurrent(RenderData::window);

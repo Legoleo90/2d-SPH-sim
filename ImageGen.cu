@@ -8,6 +8,7 @@
 #include "Particle.cu"
 #include "ParticleSim.cuh"
 #include <cub/cub.cuh>
+#include "CpuSimParams.hpp"
 
 #define CUDA_CHECK(call) \
 do { \
@@ -38,16 +39,6 @@ public:
     static inline Index* hashBorders = nullptr;
     static inline void* tempStorage = nullptr;
     static inline size_t tempStorageByte = 0;
-};
-
-struct SimParams{
-public:
-    static inline const int particleCount = 50000;
-    static inline const int cellSize = 6;
-    static inline constexpr float deltaTime = 0.001f;
-    static inline const int subframes = 16;
-    static inline const int sortingFreq = 8;
-    static inline int cellCount = 0;
 };
 
 namespace DeviceMem{
@@ -89,7 +80,7 @@ namespace Sim{
         curandState* states;
         cudaMalloc(&states, sizeof(curandState) * SimParams::particleCount);
 
-        InitParticles<<<particleGrid, particleBlock>>>(
+        Initialization::InitParticles<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
             states,
             width,
@@ -107,19 +98,9 @@ namespace Sim{
         int cellHeight = (height + SimParams::cellSize - 1) / SimParams::cellSize; 
         SimParams::cellCount = cellWidth * cellHeight;
         size_t hashBorderSize = sizeof(Index) * SimParams::cellCount;
+        
         cudaMalloc(&DeviceResources::hashBorders, hashBorderSize);
-
-        InitHashIndex<<<hashGrid, hashBlock>>>(
-            DeviceResources::hashBorders,
-            SimParams::cellCount
-        );
-
         cudaMalloc(&DeviceResources::indices, hashSize);
-        InitIndices<<<particleGrid, particleBlock>>>(
-            DeviceResources::indices,
-            SimParams::particleCount
-        );
-
         cudaMalloc(&DeviceResources::sortedIndices, hashSize);
         cudaMalloc(&DeviceResources::sortedHashValues, hashSize);
 
@@ -133,7 +114,7 @@ namespace Sim{
     void Hash(const int width, const int height){
         dim3 particleBlock(64);
         dim3 particleGrid(SimParams::particleCount / particleBlock.x + 1);
-        CalculateHash<<<particleGrid, particleBlock>>>(
+        Hash::CalculateHash<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
             width,
             height,
@@ -141,7 +122,7 @@ namespace Sim{
             SimParams::cellSize,
             SimParams::particleCount
         );
-        InitIndices<<<particleGrid, particleBlock>>>(
+        Hash::InitIndices<<<particleGrid, particleBlock>>>(
             DeviceResources::indices,
             SimParams::particleCount
         );
@@ -157,7 +138,7 @@ namespace Sim{
             );
             cudaMalloc(&DeviceResources::tempStorage, DeviceResources::tempStorageByte);
         }
-        SortHash(
+        Hash::SortHash(
             DeviceResources::hashValues,
             DeviceResources::sortedHashValues,
             DeviceResources::indices,
@@ -167,7 +148,7 @@ namespace Sim{
             SimParams::particleCount
         );
         cudaMemset(DeviceResources::hashBorders, 0, sizeof(Index) * SimParams::cellCount);
-        GetHashBorders<<<particleGrid, particleBlock>>>(
+        Hash::GetHashBorders<<<particleGrid, particleBlock>>>(
             DeviceResources::sortedHashValues,
             SimParams::particleCount,
             DeviceResources::hashBorders,
@@ -178,7 +159,7 @@ namespace Sim{
     void SimulateForces(const int width, const int height){
         dim3 particleBlock(64);
         dim3 particleGrid(SimParams::particleCount / particleBlock.x + 1);
-        GetDensityPressure<<<particleGrid, particleBlock>>>(
+        Forces::GetDensityPressure<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
             SimParams::particleCount,
             DeviceResources::hashBorders,
@@ -187,7 +168,7 @@ namespace Sim{
             width,
             height
         );
-        UpdateDirection<<<particleGrid, particleBlock>>>(
+        Forces::UpdateDirection<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
             SimParams::deltaTime,
             SimParams::cellSize,
@@ -197,7 +178,7 @@ namespace Sim{
             DeviceResources::hashBorders,
             DeviceResources::sortedIndices
         );
-        UpdatePosition<<<particleGrid, particleBlock>>>(
+        Position::UpdatePosition<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
             width,
             height,
@@ -210,7 +191,7 @@ namespace Sim{
     void Render(const int width, const int height, const int channels){
         dim3 imBlock(8, 8);
         dim3 imGrid(width / imBlock.x + 1, height / imBlock.y + 1);
-        RenderMetaballs<<<imGrid, imBlock>>>(
+        Rendering::RenderMetaballs<<<imGrid, imBlock>>>(
             DeviceResources::gpuImagePtr,
             DeviceResources::gpuParticles,
             SimParams::cellSize,
@@ -235,6 +216,6 @@ extern "C" unsigned char* GenerateImage(int width, int height, int channels, boo
         Sim::SimulateForces(width, height);
     }
     Sim::Render(width, height, channels);
-    cudaDeviceSynchronize();
+    CUDA_CHECK(cudaDeviceSynchronize());
     return DeviceResources::gpuImagePtr;
 }
