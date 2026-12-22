@@ -15,9 +15,11 @@ namespace SimParams{
 
     __device__ constexpr float mass = 2.5f;         
     __device__ constexpr float gamma = 7.0f;
-    __device__ constexpr float soundSpeed = 150.0f; //stiffness
+    __device__ constexpr float soundSpeed = 220.0f; 
     __device__ constexpr float restDens = 300.f;
-    __device__ constexpr float viscConst = 10.f;
+    __device__ constexpr float viscConst = 14.f;
+
+    __device__ constexpr float gravityConst = 98.f;
 
     __device__ constexpr float metaBallLen = 2.5f;
     __device__ constexpr float eps = 2.f;
@@ -202,7 +204,7 @@ namespace Forces{
                 }
             }
         }
-        Vector2 gravForce = Vector2(0, -9.82f) * SimParams::mass / particles.density[id];
+        Vector2 gravForce = Vector2(0, -SimParams::gravityConst) * SimParams::mass;
         particles.force[id] = (press + visc) / particles.density[id] + gravForce;
     }
 }
