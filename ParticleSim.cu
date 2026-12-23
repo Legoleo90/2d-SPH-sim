@@ -6,7 +6,7 @@
 #include "Gradiant.cu"
 
 namespace SimParams{
-    __device__ constexpr float h = 3.f; //particle size
+    __device__ constexpr float h = 3.f; 
     __device__ constexpr float h2 = 9.f;
     __device__ constexpr float h5 = 243.f;
     __device__ constexpr float h8 = 6561.f;
@@ -15,7 +15,7 @@ namespace SimParams{
 
     __device__ constexpr float mass = 2.5f;         
     __device__ constexpr float gamma = 7.0f;
-    __device__ constexpr float soundSpeed = 50.0f; 
+    __device__ constexpr float soundSpeed = 60.0f; 
     __device__ constexpr float restDens = 300.f;
     __device__ constexpr float viscConst = 8.f;
 
@@ -110,9 +110,21 @@ namespace Hash{
             particleCount
         );
     }
+    __global__ 
+    void SortSpace(Particle sourceParticles, Particle destinationParticles, const unsigned int* __restrict__ indices, int particleCount){
+        int id = blockDim.x * blockIdx.x + threadIdx.x;
+        if (id >= particleCount)
+            return;
+        int oldPos = indices[id];
+        destinationParticles.position[id] = sourceParticles.position[oldPos];
+        destinationParticles.velocity[id] = sourceParticles.velocity[oldPos];
+        destinationParticles.pressure[id] = sourceParticles.pressure[oldPos];
+        destinationParticles.density[id] = sourceParticles.density[oldPos];
+        destinationParticles.force[id] = sourceParticles.force[oldPos];
+        destinationParticles.mass[id] = sourceParticles.mass[oldPos];
+    }
     __global__
-    void GetHashBorders(unsigned int* sortedHash, const int particleCount, Index* indexBorders, const int hashCount)
-    {
+    void GetHashBorders(unsigned int* sortedHash, const int particleCount, Index* indexBorders, const int hashCount){
         int id = blockDim.x * blockIdx.x + threadIdx.x;
         if (id >= particleCount)
             return;
@@ -128,19 +140,18 @@ namespace Hash{
 
 namespace Forces{
     __global__
-    void GetDensityPressure(Particle particles, const int particleCount, Index* hashBorders, unsigned int* indices, const int cellSize, const int width, const int height){
-        int rootId = blockDim.x * blockIdx.x + threadIdx.x;
-        if (rootId >= particleCount)
+    void GetDensityPressure(Particle particles, const int particleCount, const Index* __restrict__ hashBorders, const int cellSize, const int width, const int height){
+        int id = blockDim.x * blockIdx.x + threadIdx.x;
+        if (id >= particleCount)
             return;
-        int id = indices[rootId];
         const float poly6 = 4.f / (SimParams::pi * SimParams::h8); 
         float density = 0;
 
-        Vector2 piX = particles.position[id];
+        const Vector2 piX = particles.position[id];
 
         for (int col = -1; col <= 1; col++){
             for (int row = -1; row <= 1; row++){
-                unsigned int hash = Hash::GetHash(
+                const unsigned int hash = Hash::GetHash(
                     piX,
                     cellSize, 
                     width,
@@ -150,33 +161,30 @@ namespace Forces{
                 if (hash == UINT_MAX)
                     continue;
                 for (int i = hashBorders[hash].start; i < hashBorders[hash].end; i++){
-                    unsigned int index = indices[i];
-                    float r2 = Math::DistanceSQ(piX, particles.position[index]);
+                    float r2 = Math::DistanceSQ(piX, particles.position[i]);
                     if (r2 < SimParams::h2){
-                        float dHR2 = SimParams::h2 - r2;
+                        const float dHR2 = SimParams::h2 - r2;
                         density += SimParams::mass * poly6 * dHR2 * dHR2 * dHR2;
                     }
                 }
             }
         }
         particles.density[id] = density;
-        float B = SimParams::restDens * SimParams::soundSpeed * SimParams::soundSpeed / SimParams::gamma;
+        const float B = SimParams::restDens * SimParams::soundSpeed * SimParams::soundSpeed / SimParams::gamma;
         particles.pressure[id] = B * (__powf(density / SimParams::restDens, SimParams::gamma) - 1.0f);
     }
     __global__
-    void UpdateDirection(Particle particles, float dTime, const int cellSize, const int width, const int height, const int particleCount, Index* hashBorders, unsigned int* indices){    
-        int rootId = blockDim.x * blockIdx.x + threadIdx.x;
-        if (rootId >= particleCount)
+    void UpdateDirection(Particle particles, const int cellSize, const int width, const int height, const int particleCount, const Index* __restrict__ hashBorders){    
+        int id = blockDim.x * blockIdx.x + threadIdx.x;
+        if (id >= particleCount)
             return;
-        int id = indices[rootId];
 
         const float viscLap  = 40.f / (SimParams::pi * SimParams::h5);
         const float spikyGrad = -10.f / (SimParams::pi * SimParams::h5);
 
-        Vector2 piX = particles.position[id];
-        float piP = particles.pressure[id];
-        Vector2 piV = particles.velocity[id];
-        int neighbours = 0;
+        const Vector2 piX = particles.position[id];
+        const float piP = particles.pressure[id];
+        const Vector2 piV = particles.velocity[id];
         Vector2 press = Vector2();
         Vector2 visc = Vector2();
         for (int col = -1; col <= 1; col++){
@@ -185,26 +193,22 @@ namespace Forces{
                 if (hashVal == UINT_MAX)
                     continue;
                 for (int i = hashBorders[hashVal].start; i < hashBorders[hashVal].end; i++){
-                    unsigned int index = indices[i];
-                    if (index == id)
+                    if (i == id)
                         continue;
-
-                    Vector2 pjP = particles.position[index];
-                    float pjRho = particles.density[index];
-
-                    Vector2 rij = pjP - piX;
-                    float rsq = max(rij.x*rij.x+rij.y*rij.y, 0.001f);
+                    const Vector2 pjP = particles.position[i];
+                    const Vector2 rij = pjP - piX;
+                    const float rsq = max(rij.x*rij.x+rij.y*rij.y, 0.001f);
                     if (rsq < SimParams::h2){
-                        float r = sqrtf(rsq);
-                        float hrDiff = SimParams::h-r;
-                        press = press + (rij/r) * -SimParams::mass * (piP + particles.pressure[index]) / (2.f * pjRho) * spikyGrad * hrDiff * hrDiff * hrDiff;
-                        visc = visc + (particles.velocity[index] - piV) * (SimParams::viscConst * SimParams::mass / pjRho * viscLap * (SimParams::h - r));
-                        neighbours++;
+                        const float pjRho = particles.density[i];
+                        const float r = sqrtf(rsq);
+                        const float hrDiff = SimParams::h-r;
+                        press = press + (rij/r) * -SimParams::mass * (piP + particles.pressure[i]) / (2.f * pjRho) * spikyGrad * hrDiff * hrDiff * hrDiff;
+                        visc = visc + (particles.velocity[i] - piV) * (SimParams::viscConst * SimParams::mass / pjRho * viscLap * (SimParams::h - r));
                     }
                 }
             }
         }
-        Vector2 gravForce = Vector2(0, -SimParams::gravityConst) * SimParams::mass;
+        const Vector2 gravForce = Vector2(0, -SimParams::gravityConst) * SimParams::mass;
         particles.force[id] = (press + visc) / particles.density[id] + gravForce;
     }
 }
@@ -240,7 +244,7 @@ namespace Position{
 
 namespace Rendering{
     __global__
-    void RenderMetaballs(unsigned char* image, Particle particles, const int cellSize, const int width, const int height, const int channels, Index* hashBorders, unsigned int* indices, gpuGradiant waterColors){
+    void RenderMetaballs(unsigned char* image, Particle particles, const int cellSize, const int width, const int height, const int channels, Index* hashBorders, gpuGradiant waterColors){
         int idX = blockDim.x * blockIdx.x + threadIdx.x;
         int idY = blockDim.y * blockIdx.y + threadIdx.y;
         if (idX >= width || idY >= height)
@@ -261,11 +265,10 @@ namespace Rendering{
                 if (hashVal == UINT_MAX)
                     continue;
                 for (int i = hashBorders[hashVal].start; i < hashBorders[hashVal].end; i++){
-                    unsigned int index = indices[i];
-                    Vector2 pjX = particles.position[index];
+                    Vector2 pjX = particles.position[i];
                     float dis = Math::Distance(piX, pjX);
                     activeColor += SimParams::metaBallLen * SimParams::metaBallLen / (dis * dis + SimParams::eps);
-                    totalDensityContribution += Math::Clamp((SimParams::metaBallLen * SimParams::metaBallLen / (dis * dis + SimParams::eps)), 0.f, SimParams::colorContributionLimit) * particles.density[index];
+                    totalDensityContribution += Math::Clamp((SimParams::metaBallLen * SimParams::metaBallLen / (dis * dis + SimParams::eps)), 0.f, SimParams::colorContributionLimit) * particles.density[i];
                 }
             }
         }

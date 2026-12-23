@@ -29,6 +29,7 @@ public:
     static inline unsigned char* gpuImagePtr = nullptr;
     
     static inline Particle gpuParticles;
+    static inline Particle sortedGpuParticles;
     static inline gpuGradiant deviceGrad;
 
     static inline unsigned int*  hashValues = nullptr;
@@ -63,6 +64,7 @@ namespace DeviceMem{
             (ResetDeviceResource(resource), ...);
         }, gpuResources);
         DeviceResources::gpuParticles.Free();
+        DeviceResources::sortedGpuParticles.Free();
         DeviceResources::deviceGrad.Free();
     }
 }
@@ -76,6 +78,7 @@ namespace Sim{
         cudaMalloc(&DeviceResources::gpuImagePtr, imageSize);
 
         DeviceResources::gpuParticles = Particle(SimParams::particleCount);
+        DeviceResources::sortedGpuParticles = Particle(SimParams::particleCount);
 
         curandState* states;
         cudaMalloc(&states, sizeof(curandState) * SimParams::particleCount);
@@ -147,6 +150,13 @@ namespace Sim{
             DeviceResources::tempStorageByte,
             SimParams::particleCount
         );
+        Hash::SortSpace<<<particleGrid, particleBlock>>>(
+            DeviceResources::gpuParticles,
+            DeviceResources::sortedGpuParticles,
+            DeviceResources::sortedIndices,
+            SimParams::particleCount
+        );
+        std::swap(DeviceResources::gpuParticles, DeviceResources::sortedGpuParticles);
         cudaMemset(DeviceResources::hashBorders, 0, sizeof(Index) * SimParams::cellCount);
         Hash::GetHashBorders<<<particleGrid, particleBlock>>>(
             DeviceResources::sortedHashValues,
@@ -157,26 +167,23 @@ namespace Sim{
     }
 
     void SimulateForces(const int width, const int height){
-        dim3 particleBlock(64);
+        dim3 particleBlock(128);
         dim3 particleGrid(SimParams::particleCount / particleBlock.x + 1);
         Forces::GetDensityPressure<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
             SimParams::particleCount,
             DeviceResources::hashBorders,
-            DeviceResources::sortedIndices,
             SimParams::cellSize,
             width,
             height
         );
         Forces::UpdateDirection<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
-            SimParams::deltaTime,
             SimParams::cellSize,
             width,
             height,
             SimParams::particleCount,
-            DeviceResources::hashBorders,
-            DeviceResources::sortedIndices
+            DeviceResources::hashBorders
         );
         Position::UpdatePosition<<<particleGrid, particleBlock>>>(
             DeviceResources::gpuParticles,
@@ -199,7 +206,6 @@ namespace Sim{
             height,
             channels,
             DeviceResources::hashBorders,
-            DeviceResources::sortedIndices,
             DeviceResources::deviceGrad
         );
     }
