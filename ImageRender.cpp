@@ -125,8 +125,8 @@ namespace RenderPrep{
     void InitWindow(){
         glfwInit();
 
-        RenderData::width = Interface::ClampToLimits(800, 10000, Interface::ParseInt("enter a value for the width of the simulation in pixel.\nBetween 800 and 10000."), "The value was clamped");
-        RenderData::height = Interface::ClampToLimits(800, 10000, Interface::ParseInt("enter a value for the height of the simulation in pixel.\nBetween 800 and 10000."), "The value was clamped");
+        RenderData::width = Interface::ClampToLimits(720, 10000, Interface::ParseInt("enter a value for the width of the simulation in pixel.\nBetween 720 and 10000."), "The value was clamped");
+        RenderData::height = Interface::ClampToLimits(720, 10000, Interface::ParseInt("enter a value for the height of the simulation in pixel.\nBetween 720 and 10000."), "The value was clamped");
 
         RenderData::window = glfwCreateWindow(RenderData::width, RenderData::height, "OpenGL Triangle", nullptr, nullptr);
         glfwMakeContextCurrent(RenderData::window);

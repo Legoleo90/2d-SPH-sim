@@ -15,11 +15,11 @@ namespace SimParams{
 
     __device__ constexpr float mass = 2.5f;         
     __device__ constexpr float gamma = 7.0f;
-    __device__ constexpr float soundSpeed = 220.0f; 
+    __device__ constexpr float soundSpeed = 50.0f; 
     __device__ constexpr float restDens = 300.f;
-    __device__ constexpr float viscConst = 14.f;
+    __device__ constexpr float viscConst = 8.f;
 
-    __device__ constexpr float gravityConst = 98.f;
+    __device__ constexpr float gravityConst = 9.8f;
 
     __device__ constexpr float metaBallLen = 2.5f;
     __device__ constexpr float eps = 2.f;
